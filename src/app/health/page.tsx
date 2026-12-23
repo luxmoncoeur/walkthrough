@@ -49,8 +49,7 @@ async function HealthStatus() {
   if (!result.ok) {
     return (
       <Card role="alert" className="gap-0 border-l-4 border-destructive px-6 py-6">
-        <p className="text-label font-medium text-destructive uppercase">Error</p>
-        <p className="mt-2 font-heading font-semibold text-title">Status: error</p>
+        <p className="font-heading font-bold text-title">Status: error</p>
         <p className="mt-1 text-muted-foreground">
           Couldn&apos;t reach the GitHub API
           {result.status ? ` (HTTP ${result.status})` : ""}. Check your network
@@ -79,7 +78,7 @@ async function HealthStatus() {
 export default function HealthPage() {
   return (
     <section className="max-w-2xl">
-      <h1 className="font-heading font-semibold text-display-sm">Health</h1>
+      <h1 className="font-heading font-bold text-display-sm">Health</h1>
       <p className="mt-4 text-muted-foreground">Live GitHub API rate limit for this server.</p>
       <div className="mt-10">
         <Suspense fallback={<p className="text-muted-foreground">Checking GitHub API…</p>}>

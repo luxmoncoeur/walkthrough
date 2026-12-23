@@ -19,7 +19,7 @@ describe("TourSteps", () => {
     );
     expect(screen.queryAllByRole("button")).toHaveLength(0);
     expect(screen.getByText("index.ts")).toBeTruthy();
-    expect(screen.getByText("src / ts")).toBeTruthy();
+    expect(screen.getByText("src")).toBeTruthy();
     expect(screen.queryByText("no path yet")).toBeNull();
     expect(container.querySelectorAll('li[aria-hidden="true"]')).toHaveLength(3);
     await expectNoAxeViolations(container);
@@ -29,16 +29,16 @@ describe("TourSteps", () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
     const { container } = render(
-      <TourSteps steps={steps} final selected="src/index.ts" onSelect={onSelect} />,
+      <TourSteps steps={steps} final selected="src/lib/util.ts" visited={["src/index.ts", "src/lib/util.ts"]} onSelect={onSelect} />,
     );
     const [first, second] = screen.getAllByRole("button");
-    expect(first.getAttribute("aria-current")).toBe("step");
-    expect(second.getAttribute("aria-current")).toBeNull();
-    expect(screen.getByText("src/lib / ts")).toBeTruthy();
-    expect(screen.getByText("Stop 1 of 2")).toBeTruthy();
+    expect(second.getAttribute("aria-current")).toBe("step");
+    expect(first.getAttribute("aria-current")).toBeNull();
+    expect(first.textContent).toContain("(visited)");
+    expect(screen.getByText("src/lib")).toBeTruthy();
     expect(container.querySelectorAll('li[aria-hidden="true"]')).toHaveLength(0);
-    await user.click(second);
-    expect(onSelect).toHaveBeenCalledWith("src/lib/util.ts");
+    await user.click(first);
+    expect(onSelect).toHaveBeenCalledWith("src/index.ts");
     await expectNoAxeViolations(container);
   });
 });

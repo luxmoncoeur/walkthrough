@@ -1,8 +1,8 @@
 # Walkthrough
 
-AI-generated guided tours of any public GitHub codebase.
+Find your way around any public GitHub codebase.
 
-Paste a GitHub repo and Walkthrough reads its file tree, picks the 5–8 files a newcomer should read first, puts them in reading order with one sentence on why each matters, and opens each one in a syntax-highlighted code panel next to the tour. Built as the capstone for the FlyRank AI Internship (Frontend AI Engineering track).
+Paste a GitHub repo and Walkthrough picks the 5–8 files to read first, puts them in order, and explains each one from its actual code: what it does, which lines matter, and what it connects to. Explanations come in 11 languages. Built as the capstone for the FlyRank AI Internship (Frontend AI Engineering track).
 
 **Live:** <https://walkthrough-proj.vercel.app>
 
@@ -18,28 +18,33 @@ Paste a GitHub repo and Walkthrough reads its file tree, picks the 5–8 files a
 
 ## Features
 
-- Paste a repo as `owner/repo` or a full GitHub URL, or click one of the example repos on the home page. Inline validation errors, announced to screen readers.
-- Collapsible file tree of the repo's default branch, with `node_modules`, lockfiles and binaries filtered out (capped at 300 files).
-- AI-picked tour of 5–8 files in reading order, each with a short reason. Steps stream in as the model writes them.
-- Code panel: click a step, or any file in the tree, to open it highlighted on the server (Shiki, dark high-contrast theme). Step 1 opens automatically.
-- Clear loading, streaming, error and retry states: offline, dropped connection, AI busy or timed out, repo not found, GitHub rate limit, empty repo, bad model output. A **Stop generating** button cancels a tour in progress. Full list in [docs/FAILURES.md](docs/FAILURES.md).
-- Per-IP rate limits and request size caps on the API routes.
-- `/health` page with the live GitHub API rate limit and whether a token is configured.
-- Accessible: semantic HTML, keyboard navigation, visible focus, polite live-region status updates, animations off under `prefers-reduced-motion`. Lighthouse accessibility 100 on home and tour ([docs/AUDIT.md](docs/AUDIT.md)).
+- **A route, not a search.** An overview of the project, then 5–8 stops in reading order. Previous / Next, visited stops, and a finish screen that points to the contributing guide and beginner-friendly issues.
+- **Explanations from the code.** At each stop the AI reads the file, explains it, and marks up to four line ranges. Click a range to jump to it, or open it on GitHub.
+- **Connected files.** Links to files this one uses, shown only when they exist in the repo.
+- **Your language.** English, Filipino, Spanish, Portuguese, French, Indonesian, Hindi, Arabic (right-to-left), Japanese, Korean or Simplified Chinese. The interface itself is in English.
+- **Pick up where you left off.** The 12 most recent tours are saved in the browser, with their explanations. Reopening one makes no AI calls for what is already there.
+- **Share a tour.** The link holds the stops and the commit, so the other person sees the same route. No account, no database.
+- **Every file is reachable.** A filterable file tree; any file can be explained on request.
+- **Honest states.** Loading, streaming, error and retry for each AI feature, and a note when only part of a long file was read. Full list in [docs/FAILURES.md](docs/FAILURES.md).
+- **Accessible.** Semantic HTML, keyboard navigation, visible focus, polite status updates, no motion under `prefers-reduced-motion`. See [docs/AUDIT.md](docs/AUDIT.md).
+- Per-IP rate limits and request size caps on the API routes, and a `/health` page.
 
 ## How it works
 
-1. **`getRepoTree`**: the tour route (`POST /api/tour`) forces the model to call this tool first. It fetches the default branch's file tree from the GitHub REST API, drops noise and returns up to 300 paths.
-2. **`planTour`**: the model is then forced to call this tool with its picks. The tool drops any path that isn't in the fetched tree, so the UI only gets real files. Both steps stream to the browser with the Vercel AI SDK.
-3. **Code panel**: when a step or file is selected, the browser calls `GET /api/file`, which fetches the file from GitHub and returns it highlighted with Shiki.
+1. **`getRepoTree`**: the tour route (`POST /api/tour`) forces the model to call this tool first. It pins the latest commit and fetches its file tree, the repo description and the start of the README.
+2. **`planTour`**: the model must then call this tool with a summary and its picks. The tool drops any path that isn't in the fetched tree.
+3. **`explainFile`**: when a stop opens, `POST /api/explain` sends that one file, with numbered lines, to the model. Line ranges outside the file are dropped.
+4. **Code panel**: `GET /api/file` returns the file highlighted with Shiki.
 
-All AI and GitHub calls run on the server. File paths from GitHub are treated as untrusted input in the prompt.
+Everything is pinned to one commit, so line numbers and links don't drift when the repo changes.
+
+All AI and GitHub calls run on the server. File paths, READMEs and file contents from GitHub are treated as untrusted input in the prompts, and AI output is only ever shown as plain text.
 
 ## Stack
 
 - Next.js 16 (App Router) + TypeScript (strict), React 19 with the React Compiler
-- Tailwind CSS 4, shadcn/ui components on Base UI primitives, one dark theme (Plus Jakarta Sans, JetBrains Mono for code)
-- Vercel AI SDK with Groq (`openai/gpt-oss-120b`, free tier). The provider, model and key name are constants at the top of `src/app/api/tour/route.ts`, so swapping providers is a small, local change.
+- Tailwind CSS 4, shadcn/ui components on Base UI primitives, one light theme (Overpass, JetBrains Mono for code)
+- Vercel AI SDK with Groq: `openai/gpt-oss-120b` plans tours, `openai/gpt-oss-20b` explains files (Groq counts quota per model). Each is a constant at the top of its route (`src/app/api/tour/route.ts`, `src/app/api/explain/route.ts`).
 - Zod for tool input and request validation
 - Shiki for server-side syntax highlighting
 - GitHub REST API for repo contents
@@ -80,15 +85,15 @@ npm run dev                  # http://localhost:3000
 
 | Route | Purpose |
 | --- | --- |
-| `/` | Home: headline, the repo input with example repos, and a sample tour preview. |
-| `/tour/[owner]/[repo]` | Tour: file tree, AI-picked steps and the code panel. |
-| `/about` | How it works, in three steps. |
+| `/` | Home: the repo input, language choice, recent tours and an example stop. |
+| `/tour/[owner]/[repo]` | Tour: route, explanation and code. `?lang=` sets the explanation language; `#tour=` holds a shared tour. |
+| `/about` | How it works, and its limits. |
 | `/health` | Live GitHub API rate limit (remaining / limit, reset time) and whether a token is configured. |
 | any unknown route | Custom 404 page. |
 
 ## Tool contract
 
-The tour route (`POST /api/tour`, body `{ owner, repo, sabotage? }`) runs two forced steps: the model calls `getRepoTree`, then `planTour`. Both tools run on the server. If `getRepoTree` fails, the model skips `planTour` and replies with one sentence (the UI shows the tool's error instead). The route stops the model after 25 seconds (`maxDuration` is 30).
+The tour route (`POST /api/tour`, body `{ owner, repo, lang?, sabotage? }`) runs two forced steps: the model calls `getRepoTree`, then `planTour`. Both tools run on the server. If `getRepoTree` fails, the model skips `planTour` and replies with one sentence (the UI shows the tool's error instead). The route stops the model after 25 seconds (`maxDuration` is 30).
 
 Before calling the model, the route checks:
 
@@ -117,6 +122,9 @@ Defined in `src/lib/tools/getRepoTree.ts`.
   owner: string;
   repo: string;
   defaultBranch: string;
+  sha: string;          // commit the tour is pinned to
+  description: string;  // from GitHub, may be empty
+  readme: string;       // first 1,500 characters, empty if there is none
   totalFiles: number;   // files left after filtering, before the cap
   files: string[];      // at most 300 paths, sorted by path (see "Which files are kept")
   truncated: boolean;   // true if capped at 300 or GitHub truncated the tree
@@ -143,6 +151,9 @@ Filtered out: `node_modules/`, `.git/`, lockfiles, images, fonts and other binar
   "owner": "vercel",
   "repo": "ms",
   "defaultBranch": "main",
+  "sha": "0123456789abcdef0123456789abcdef01234567",
+  "description": "Tiny millisecond conversion utility",
+  "readme": "# ms\n…",
   "totalFiles": 8,
   "files": [
     ".eslintrc.js",
@@ -162,17 +173,39 @@ Filtered out: `node_modules/`, `.git/`, lockfiles, images, fonts and other binar
 
 Defined in `src/lib/tools/planTour.ts`. The model records its picks here instead of writing free text, so the UI gets structured, validated steps.
 
-**Input:** `{ steps: { path: string; reason: string }[] }`, 1–8 steps (the prompt asks for 5–8), in reading order.
+**Input:** `{ summary: string; steps: { path: string; reason: string }[] }`, 1–8 steps (the prompt asks for 5–8), in reading order.
 
-**Output:** `{ steps: { path: string; reason: string }[] }`: the input with any path that isn't in the fetched tree removed (exact match), duplicates dropped, at most 8.
+**Output:** the same shape: the input with any path that isn't in the fetched tree removed (exact match), duplicates dropped, at most 8.
 
 **Error:** `The AI model didn't pick any files from the tree.` when no path survives.
+
+### `explainFile`: `POST /api/explain`
+
+Defined in `src/lib/tools/explainFile.ts`. Body: `{ owner, repo, ref, path, lang? }`. One forced tool call, streamed.
+
+**Output:**
+
+```ts
+{
+  explanation: string;
+  keyLines: { start: number; end: number; note: string }[]; // at most 4, inside the lines read
+  related: string[];   // as written in the code; the browser matches them to real files
+  linesRead: number;   // lines the model saw
+  totalLines: number;
+}
+```
+
+Only the first 8,000 characters are sent, cut at a line break, because the Groq quota is 8,000 tokens a minute per model. Limited to 40 requests per IP in 10 minutes. Broken tool calls are retried once automatically. When the quota is used up the route answers "busy" at once instead of waiting.
+
+### Shared tours: `GET /api/tree`
+
+Query: `owner`, `repo`, `ref` (a full commit SHA). Returns the `getRepoTree` output for that commit, so a shared link opens without an AI call. The plan in the link is validated and its paths are checked against this tree. Limited to 30 requests per IP in 10 minutes.
 
 ### File contents: `GET /api/file`
 
 Not a model tool: the code panel calls it directly. Query: `owner`, `repo`, `ref` (branch, up to 255 characters, no whitespace), `path` (up to 1,000 characters). Paths must be relative with no empty, `.` or `..` segments.
 
-Returns JSON `{ html, truncated, empty }`: the file highlighted on the server with [Shiki](https://shiki.style) (`github-dark-high-contrast` theme, so every token meets WCAG AA contrast on the code panel; language picked from the file extension, plain text if unknown). Files are cut at 200,000 characters (`truncated: true`). Responses are cached privately for 5 minutes (`cache-control: private, max-age=300`). Shiki escapes the code, and the response is JSON rather than `text/html`, so untrusted repo content is never rendered as a page.
+Returns JSON `{ html, truncated, empty }`: the file highlighted on the server with [Shiki](https://shiki.style) (`github-light-high-contrast` theme, so every token meets WCAG AA contrast on the code panel; language picked from the file extension, plain text if unknown). Files are cut at 200,000 characters (`truncated: true`). Responses are cached privately for 5 minutes (`cache-control: private, max-age=300`). Shiki escapes the code, and the response is JSON rather than `text/html`, so untrusted repo content is never rendered as a page.
 
 | Status | Body |
 | --- | --- |
@@ -181,7 +214,7 @@ Returns JSON `{ html, truncated, empty }`: the file highlighted on the server wi
 | 429 | `Too many requests from your network. Try again in N minutes.` (more than 60 requests from one IP in 10 minutes; `Retry-After` header in seconds) |
 | 502 | The GitHub error message (rate limit or `Couldn't reach GitHub.`) |
 
-Rate limits on both routes are kept in memory per server instance, so they reset on a cold start and each instance counts separately. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Rate limits on all routes are kept in memory per server instance, so they reset on a cold start and each instance counts separately. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Docs
 

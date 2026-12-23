@@ -3,11 +3,17 @@ import { EMPTY_REPO, encodePath, githubFetch } from "../github";
 import { repoInputSchema } from "../schemas";
 
 export const MAX_FILES = 300;
+const README_CHARS = 1_500;
 
 export type RepoTree = {
   owner: string;
   repo: string;
   defaultBranch: string;
+  /** Commit the tour is pinned to. */
+  sha: string;
+  description: string;
+  /** Start of the README, so the plan is based on more than file names. Empty if there is none. */
+  readme: string;
   totalFiles: number;
   files: string[];
   truncated: boolean;
@@ -108,18 +114,40 @@ export function filterTree(
   };
 }
 
+/** The filtered tree at `ref` (a commit SHA), or at the tip of the default branch. Throws user-facing messages. */
+export async function fetchRepoTree(owner: string, repo: string, ref?: string): Promise<RepoTree> {
+  const base = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+  const { default_branch, description }: { default_branch: string; description: string | null } =
+    await (await githubFetch(base)).json();
+  const sha =
+    ref ??
+    (await (
+      await githubFetch(`${base}/commits/${encodePath(default_branch)}`, { accept: "application/vnd.github.sha" })
+    ).text());
+  const [tree, readme]: [{ tree: TreeEntry[]; truncated: boolean }, string] = await Promise.all([
+    githubFetch(`${base}/git/trees/${sha}?recursive=1`).then((r) => r.json()),
+    // Nice to have: a missing README must not fail the tour.
+    githubFetch(`${base}/readme?ref=${sha}`, { accept: "application/vnd.github.raw" }).then(
+      (r) => r.text(),
+      () => "",
+    ),
+  ]);
+  const filtered = filterTree(tree.tree, tree.truncated);
+  if (filtered.files.length === 0) throw new Error(EMPTY_REPO);
+  return {
+    owner,
+    repo,
+    defaultBranch: default_branch,
+    sha,
+    description: description ?? "",
+    readme: readme.slice(0, README_CHARS),
+    ...filtered,
+  };
+}
+
 export const getRepoTree = tool({
   description:
-    "Fetch the file tree of a public GitHub repository's default branch. Returns file paths only (no contents), with noise like node_modules, lockfiles and binaries removed.",
+    "Fetch the file tree of a public GitHub repository's default branch, plus its description and the start of its README. File paths only (no contents), with noise like node_modules, lockfiles and binaries removed.",
   inputSchema: repoInputSchema,
-  execute: async ({ owner, repo }): Promise<RepoTree> => {
-    const base = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
-    const { default_branch }: { default_branch: string } = await (await githubFetch(base)).json();
-    const tree: { tree: TreeEntry[]; truncated: boolean } = await (
-      await githubFetch(`${base}/git/trees/${encodePath(default_branch)}?recursive=1`)
-    ).json();
-    const filtered = filterTree(tree.tree, tree.truncated);
-    if (filtered.files.length === 0) throw new Error(EMPTY_REPO);
-    return { owner, repo, defaultBranch: default_branch, ...filtered };
-  },
+  execute: ({ owner, repo }) => fetchRepoTree(owner, repo),
 });

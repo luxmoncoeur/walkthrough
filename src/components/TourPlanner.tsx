@@ -1,43 +1,29 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type InferUITools, type UIDataTypes, type UIMessage } from "ai";
 import { OFFLINE, userMessage } from "@/lib/errors";
-import type { getRepoTree } from "@/lib/tools/getRepoTree";
-import type { planTour } from "@/lib/tools/planTour";
-import { Badge } from "@/components/ui/badge";
+import { toLang, tourHref, type Lang } from "@/lib/languages";
+import { findTour, type Tour } from "@/lib/savedTours";
+import { decodeShare, isShare } from "@/lib/shareLink";
+import type { getRepoTree, RepoTree } from "@/lib/tools/getRepoTree";
+import { useRetryOnce } from "@/lib/useRetryOnce";
+import { keepKnownPaths, type planTour } from "@/lib/tools/planTour";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import CodePanel from "./CodePanel";
-import FileTree from "./FileTree";
+import AiText from "./AiText";
+import LanguageSelect from "./LanguageSelect";
 import TourSteps from "./TourSteps";
+import TourView from "./TourView";
 
 type TourMessage = UIMessage<
   unknown,
   UIDataTypes,
   InferUITools<{ getRepoTree: typeof getRepoTree; planTour: ReturnType<typeof planTour> }>
 >;
-
-const label = "text-label font-medium uppercase";
-
-function TreeSkeleton() {
-  return (
-    <div aria-hidden="true">
-      <div className="flex gap-2">
-        <Skeleton className="h-5 w-16 rounded-4xl" />
-        <Skeleton className="h-5 w-28 rounded-4xl" />
-      </div>
-      <div className="mt-3 h-60 space-y-2.5 rounded-lg border bg-background/60 p-3 sm:h-72">
-        {[60, 40, 75, 50, 35, 65, 45, 55].map((w, i) => (
-          <Skeleton key={i} className="h-4" style={{ width: `${w}%` }} />
-        ))}
-      </div>
-    </div>
-  );
-}
 
 function ErrorCard({
   message,
@@ -53,11 +39,9 @@ function ErrorCard({
   focusRetry?: boolean;
 }) {
   return (
-    // Marked by the "Error" label and title, not just the red edge.
-    <Card className="items-start gap-3 border-l-4 border-destructive px-5 py-5">
-      <p className={`${label} text-destructive`}>Error</p>
-      <p className="font-heading font-semibold text-title">Something went wrong</p>
-      <p className="text-sm break-words text-foreground">{message}</p>
+    <Card className="max-w-2xl items-start gap-3 border-l-4 border-destructive px-5 py-5">
+      <h2 className="font-heading text-title font-bold">Something went wrong</h2>
+      <p className="text-base break-words">{message}</p>
       {note && <p className="text-sm text-muted-foreground">{note}</p>}
       <Button
         type="button"
@@ -79,18 +63,22 @@ const STARTS_OVER = "This starts over: it fetches the file tree again, then re-p
 const SLOW_AFTER_MS = 8_000;
 const STOPPED = "You stopped generating the tour.";
 
-export default function TourPlanner({ owner, repo }: { owner: string; repo: string }) {
+type Repo = { owner: string; repo: string; lang: Lang };
+
+/** Plans a new tour with the AI, streaming the stops in, then hands over to TourView. */
+function NewTour({ owner, repo, lang }: Repo) {
   // The server ignores this unless ENABLE_SABOTAGE=1 (see docs/FAILURES.md).
   const sabotage = useSearchParams().get("sabotage") ?? undefined;
-  const { messages, sendMessage, regenerate, stop, status, error } = useChat<TourMessage>({
-    id: `tour:${owner}/${repo}`,
+  const { messages, sendMessage, regenerate, stop, status, error: chatError } = useChat<TourMessage>({
+    id: `tour:${owner}/${repo}:${lang}`,
     transport: new DefaultChatTransport({
       api: "/api/tour",
-      body: { owner, repo, sabotage },
+      body: { owner, repo, lang, sabotage },
       // The server ignores the message history, so don't send it (keeps the body under the route's 10 KB cap).
       prepareSendMessagesRequest: ({ body }) => ({ body: body ?? {} }),
     }),
   });
+  const error = useRetryOnce(chatError, regenerate);
   const [offline, setOffline] = useState(false);
   const [stopped, setStopped] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -132,8 +120,6 @@ export default function TourPlanner({ owner, repo }: { owner: string; repo: stri
   }
   const streaming = (status === "submitted" || status === "streaming") && !stopped;
 
-  const [selected, setSelected] = useState<string>();
-
   const last = messages.at(-1);
   const assistant = last?.role === "assistant" ? last : undefined;
   const treeTool = assistant?.parts.find((p) => p.type === "tool-getRepoTree");
@@ -161,7 +147,7 @@ export default function TourPlanner({ owner, repo }: { owner: string; repo: stri
     planTool?.state === "input-streaming" || planTool?.state === "input-available"
       ? (planTool.input?.steps ?? []).flatMap((s) => (s ? [s] : []))
       : [];
-  const activePath = selected ?? plan?.steps[0]?.path;
+  const draftSummary = planTool?.state === "input-streaming" || planTool?.state === "input-available" ? planTool.input?.summary : undefined;
 
   const phase = tree
     ? "tree"
@@ -192,85 +178,168 @@ export default function TourPlanner({ owner, repo }: { owner: string; repo: stri
             ? `Loaded ${tree!.totalFiles} files. Tour ready: ${plan.steps.length} steps.`
             : `Loaded ${tree!.totalFiles} files. Choosing where to start…`) + slowNote;
 
+  const [view, setView] = useState<Tour>();
+  if (tree && plan && !view) {
+    const { files, totalFiles, truncated, defaultBranch, sha } = tree;
+    setView({
+      owner, repo, lang, sha, defaultBranch, files, totalFiles, truncated,
+      summary: plan.summary, steps: plan.steps,
+      stop: 0, visited: [], notes: {}, savedAt: 0,
+    });
+  }
+
   return (
-    <div className="space-y-10 sm:space-y-12">
-      <section
-        aria-labelledby="tour-plan-heading"
-        className="rounded-xl bg-card p-5 ring-1 ring-foreground/10 sm:p-6"
-      >
-        <h2 id="tour-plan-heading" className={`${label} text-muted-foreground`}>
-          Tour plan
-        </h2>
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-          <p aria-live="polite" className="text-sm text-muted-foreground">
-            {statusText}
-          </p>
-          {streaming && (
-            <Button type="button" variant="outline" onClick={cancel} className="border-input">
-              Stop generating
-            </Button>
-          )}
-        </div>
-
-        <div key={phase} className="mt-4 motion-safe:animate-fade-in">
-          {phase === "preparing" && <TreeSkeleton />}
-
-          {phase === "fetching" && treeTool?.state === "input-available" && (
-            <div>
-              <ul className="flex flex-wrap items-center gap-2" aria-label="Tool input">
-                {Object.entries(treeTool.input).map(([key, value]) => (
-                  <li key={key}>
-                    <Badge variant="outline">
-                      <span className="text-muted-foreground">{key}:</span> {value}
-                    </Badge>
-                  </li>
+    <section aria-label="Tour plan" className="space-y-8">
+      <div className={view ? "sr-only" : "flex min-h-12 items-center justify-between gap-4"}>
+        <p aria-live="polite" className="text-muted-foreground">
+          {statusText}
+        </p>
+        {streaming && !view && (
+          <Button type="button" variant="outline" size="lg" onClick={cancel} className="border-input">
+            Stop generating
+          </Button>
+        )}
+      </div>
+      {view ? (
+        <TourView initial={view} />
+      ) : errorMessage ? (
+        <ErrorCard
+          message={errorMessage}
+          // The model can fail after the tree loaded (e.g. quota hit while planning).
+          note={tree && STARTS_OVER}
+          retryLabel={RETRY_LABEL}
+          onRetry={retry}
+          focusRetry={stopped}
+        />
+      ) : (
+        <>
+          {/* Reserves the summary's height, so the stops below don't move while it streams in. */}
+          <div className="min-h-49 max-w-[70ch] sm:min-h-28">
+            {draftSummary ? (
+              <AiText lang={lang} className="max-w-[70ch] text-lg">
+              {draftSummary}
+            </AiText>
+            ) : (
+              <div aria-hidden="true" className="space-y-3 pt-1.5">
+                {[95, 100, 60].map((width) => (
+                  <Skeleton key={width} className="h-4" style={{ width: `${width}%` }} />
                 ))}
-              </ul>
-              <div className="mt-3 flex h-60 flex-col items-center justify-center gap-3 rounded-lg border bg-background/60 sm:h-72">
-                <progress aria-label="Fetching file tree" className="h-1 w-1/2 accent-primary" />
-                <p className="text-sm text-muted-foreground">Reading the repository tree from GitHub…</p>
               </div>
+            )}
+          </div>
+          <div className="grid gap-10 lg:grid-cols-[15rem_minmax(0,1fr)]">
+            <TourSteps steps={draftSteps} final={false} onSelect={() => {}} />
+            <div aria-hidden="true" className="hidden space-y-3 rounded-xl border bg-card p-6 lg:block">
+              {[45, 70, 30, 60, 80, 40, 55, 25, 65, 50].map((width) => (
+                <Skeleton key={width} className="h-4" style={{ width: `${width}%` }} />
+              ))}
             </div>
-          )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
 
-          {phase === "tree" && tree && (
-            <FileTree {...tree} selected={activePath} onSelectFile={setSelected} />
-          )}
+/** Opens someone else's tour: same stops, same commit, no AI call to plan it. */
+function SharedTour({ owner, repo, lang, share }: Repo & { share: string }) {
+  const [shared] = useState(() => decodeShare(share));
+  const [tour, setTour] = useState<Tour>();
+  const [error, setError] = useState(shared ? "" : "This tour link is damaged or incomplete. Ask for a new one.");
+  const [attempt, setAttempt] = useState(0);
 
-          {phase === "error" && errorMessage && (
-            <div className="min-h-80">
-              <ErrorCard
-                message={errorMessage}
-                retryLabel={RETRY_LABEL}
-                onRetry={retry}
-                focusRetry={stopped}
-              />
-            </div>
-          )}
-        </div>
-      </section>
+  useEffect(() => {
+    if (!shared) return;
+    const controller = new AbortController();
+    fetch(`/api/tree?${new URLSearchParams({ owner, repo, ref: shared.sha })}`, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) return setError(userMessage(await res.text()));
+        const { files, totalFiles, truncated, defaultBranch, sha }: RepoTree = await res.json();
+        const steps = keepKnownPaths(shared.steps, files);
+        if (steps.length === 0) return setError("None of the files in this tour link exist in the repository.");
+        setTour({
+          owner, repo, lang, sha, defaultBranch, files, totalFiles, truncated,
+          summary: shared.summary, steps, share,
+          stop: 0, visited: [], notes: {}, savedAt: 0,
+        });
+      })
+      .catch((e: unknown) => {
+        if (!controller.signal.aborted) setError(userMessage(e));
+      });
+    return () => controller.abort();
+  }, [shared, owner, repo, lang, share, attempt]);
 
-      {tree && (
-        <div className="grid gap-10 lg:grid-cols-[20rem_minmax(0,1fr)] lg:gap-12">
-          {/* The model can fail after the tree loaded (e.g. quota hit while planning). */}
-          {errorMessage ? (
-            <ErrorCard
-              message={errorMessage}
-              note={STARTS_OVER}
-              retryLabel={RETRY_LABEL}
-              onRetry={retry}
-              focusRetry={stopped}
-            />
-          ) : (
-            <TourSteps
-              steps={plan?.steps ?? draftSteps}
-              final={!!plan}
-              selected={activePath}
-              onSelect={setSelected}
-            />
-          )}
-          <CodePanel owner={owner} repo={repo} gitRef={tree.defaultBranch} path={activePath} />
-        </div>
+  if (tour) return <TourView initial={tour} />;
+  if (error) {
+    return (
+      <ErrorCard
+        message={error}
+        note="You can also plan your own tour of this repository."
+        retryLabel={shared ? "Open the shared tour again" : "Plan my own tour"}
+        onRetry={() => {
+          // Dropping the fragment needs a real navigation to re-read the URL.
+          if (!shared) return window.location.assign(tourHref(owner, repo, lang));
+          setError("");
+          setAttempt((n) => n + 1);
+        }}
+      />
+    );
+  }
+  return <Opening />;
+}
+
+const Opening = () => (
+  <p role="status" className="text-muted-foreground">
+    Opening the tour…
+  </p>
+);
+
+/** Picks where the tour comes from: this browser, a shared link, or a new AI plan. */
+function TourSource({ fresh, share, ...repo }: Repo & { fresh: boolean; share?: string }) {
+  // Read once: TourView keeps saving, and that must not swap what is on screen.
+  const [saved] = useState(() => (fresh ? undefined : findTour({ ...repo, share })));
+  if (saved) return <TourView initial={saved} />;
+  return share ? <SharedTour {...repo} share={share} /> : <NewTour {...repo} />;
+}
+
+const subscribeHash = (notify: () => void) => {
+  window.addEventListener("hashchange", notify);
+  return () => window.removeEventListener("hashchange", notify);
+};
+
+export default function TourPlanner({ owner, repo }: { owner: string; repo: string }) {
+  const router = useRouter();
+  const lang = toLang(useSearchParams().get("lang"));
+  // undefined on the server: only the browser knows the fragment and the saved tours.
+  const hash = useSyncExternalStore(subscribeHash, () => window.location.hash, () => undefined);
+  const share = hash && isShare(hash) ? hash : undefined;
+  const [run, setRun] = useState(0);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <LanguageSelect value={lang} onChange={(next) => router.push(tourHref(owner, repo, next))} />
+        {share ? (
+          <p className="text-sm">
+            <strong>Shared tour.</strong> Someone else chose these stops.{" "}
+            {/* A plain link: dropping the fragment has to reload the page. */}
+            <a
+              href={tourHref(owner, repo, lang)}
+              className="rounded-sm text-link underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Plan my own
+            </a>
+          </p>
+        ) : (
+          <Button type="button" variant="link" size="lg" className="px-0 font-normal text-link underline" onClick={() => setRun((n) => n + 1)}>
+            Plan again from the latest commit
+          </Button>
+        )}
+      </div>
+      {hash === undefined ? (
+        <Opening />
+      ) : (
+        <TourSource key={`${lang}|${share}|${run}`} owner={owner} repo={repo} lang={lang} share={share} fresh={run > 0} />
       )}
     </div>
   );

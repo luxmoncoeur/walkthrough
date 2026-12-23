@@ -4,8 +4,12 @@ import { z } from "zod";
 export const MAX_STEPS = 8;
 
 export type TourStep = { path: string; reason: string };
+export type TourPlan = { summary: string; steps: TourStep[] };
 
 export const planInputSchema = z.object({
+  summary: z
+    .string()
+    .describe("2-3 short sentences: what this project is, and how its code is organized"),
   steps: z
     .array(
       z.object({
@@ -31,12 +35,12 @@ export function keepKnownPaths(steps: TourStep[], files: string[]): TourStep[] {
 export function planTour(files: () => string[]) {
   return tool({
     description:
-      "Record the tour: the files a newcomer should read first, in order, each with a one-sentence reason.",
+      "Record the tour: a short overview of the project, then the files a newcomer should read first, in order, each with a one-sentence reason.",
     inputSchema: planInputSchema,
-    execute: async ({ steps }): Promise<{ steps: TourStep[] }> => {
+    execute: async ({ summary, steps }): Promise<TourPlan> => {
       const kept = keepKnownPaths(steps, files());
       if (kept.length === 0) throw new Error("The AI model didn't pick any files from the tree.");
-      return { steps: kept };
+      return { summary, steps: kept };
     },
   });
 }

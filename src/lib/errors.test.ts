@@ -28,6 +28,8 @@ describe("userMessage", () => {
     ["missing key (500 body)", apiError(500, CONFIG), CONFIG],
     ["tool errorText with Error: prefix", "Error: Repository not found or private.", "Repository not found or private."],
     ["GitHub rate limit stays GitHub's", "Error: GitHub rate limit reached. Try again after 14:05.", "GitHub rate limit reached. Try again after 14:05."],
+    ["unparseable tool call from Groq", "Failed to parse tool call arguments as JSON", MALFORMED],
+    ["call to a tool that does not exist", "Tool call validation failed: attempted to call tool 'x' which was not in request.tools", MALFORMED],
     ["zod tool input failure", "Invalid input for tool planTour: Type validation failed: ...", MALFORMED],
     ["HTML error page", apiError(500, "<!DOCTYPE html><html>…</html>"), GENERIC],
     ["very long message", "a".repeat(201), GENERIC],

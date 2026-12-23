@@ -7,7 +7,7 @@ export const OVERLOADED = "The AI model is overloaded right now. Try again in a 
 export const TIMEOUT = "This is taking too long. Retry?";
 export const NETWORK =
   "The connection dropped before the tour finished. Check your network and retry.";
-export const MALFORMED = "The AI returned the tour in the wrong format.";
+export const MALFORMED = "The AI answered in the wrong format. Try again.";
 export const GENERIC = "The AI model couldn't respond. Try again.";
 
 /**
@@ -33,7 +33,10 @@ export function userMessage(error: unknown): string {
   // The SDK stringifies thrown Errors, so tool errorText arrives as "Error: <message>".
   const text = raw.replace(/^Error: /, "").trim();
   if (/quota|rate.?limit/i.test(text) && !text.startsWith("GitHub")) return BUSY;
-  if (text.startsWith("Invalid input for tool")) return MALFORMED;
+  // Zod rejected the tool input, or Groq got a tool call that is broken or for a tool that doesn't exist.
+  if (/^Invalid input for tool|^Failed to parse tool call|^Tool call validation failed|did not contain a call to the required tool/.test(text)) {
+    return MALFORMED;
+  }
   // Our own server and tool messages are short plain sentences; anything else (an HTML 500 page,
   // a stack trace) is not something to show.
   if (text && text.length <= 200 && !text.includes("<")) return text;

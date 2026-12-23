@@ -2,38 +2,40 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-/* One dark theme: shadcn's dark: classes apply via the .dark class on <html>, not the OS setting. */
+/* One light theme. shadcn's dark: classes stay bound to a .dark class nobody sets, so the OS setting can't half-apply them. */
 @custom-variant dark (&:is(.dark *));
 
 /*
- * shadcn/ui token names, one dark theme (the html element carries .dark). Components use these
- * utilities (bg-background, text-muted-foreground, border-border...), never raw hex.
- * Contrast on background #09090b / card #111113 / muted #1c1c1f:
- * foreground 19.06 / 18.07 / 16.29, muted-foreground 7.76 / 7.36 / 6.63, faint 5.81 / 5.51 / 4.97,
- * primary 10.35 / 9.81 / 8.84, destructive 7.19 / 6.82 / 6.15, input 4.12 / 3.90 / 3.52 (meaningful borders).
- * primary-foreground on primary 7.91. border (1.34) is for decorative hairlines only.
+ * "Field guide": map paper, ink, and one route color. Components use these utilities, never raw hex.
+ * Magenta (primary) means only "the route": the current stop, key lines, the main action. Blue (link) is for links.
+ * Contrast on background #f5f7f4 / card #ffffff / muted #e8ede7:
+ * foreground 14.93 / 16.09 / 13.56, muted-foreground 6.27 / 6.76 / 5.70, primary 6.32 / 6.81 / 5.74,
+ * link 6.59 / 7.10 / 5.98, destructive 6.07 / 6.54 / 5.51, input 3.36 / 3.62 / 3.05 (meaningful borders).
+ * border is for decorative hairlines only.
  */
 :root {
-  color-scheme: dark;
-  --background: #09090b;
-  --foreground: #fafafa;
-  --card: #111113;
-  --card-foreground: #fafafa;
-  --popover: #111113;
-  --popover-foreground: #fafafa;
-  --primary: #34d399;
-  --primary-foreground: #022c1e;
-  --secondary: #1c1c1f;
-  --secondary-foreground: #fafafa;
-  --muted: #1c1c1f;
-  --muted-foreground: #a1a1aa;
-  --accent: #1c1c1f;
-  --accent-foreground: #fafafa;
-  --destructive: #f87171;
-  --border: #27272a;
-  --input: #71717a;
-  --ring: #34d399;
-  --radius: 0.625rem;
+  color-scheme: light;
+  --background: #f5f7f4;
+  --foreground: #16241e;
+  --card: #ffffff;
+  --card-foreground: #16241e;
+  --popover: #ffffff;
+  --popover-foreground: #16241e;
+  --primary: #b0125b;
+  --primary-foreground: #ffffff;
+  --secondary: #e8ede7;
+  --secondary-foreground: #16241e;
+  --muted: #e8ede7;
+  --muted-foreground: #4f5f57;
+  --accent: #e8ede7;
+  --accent-foreground: #16241e;
+  --destructive: #b3261e;
+  --border: #d3dbd3;
+  --input: #7b8a82;
+  --ring: #16241e;
+  --link: #1c5d86;
+  --key-line: #fdf1f6;
+  --radius: 0.375rem;
 }
 
 @theme inline {
@@ -55,11 +57,11 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  /* Walkthrough extra: line numbers and indexes, still AA on every surface above. */
-  --color-faint: #8a8a93;
+  --color-link: var(--link);
+  --color-key-line: var(--key-line);
 
-  --font-heading: var(--font-jakarta);
-  --font-sans: var(--font-jakarta);
+  --font-heading: var(--font-overpass);
+  --font-sans: var(--font-overpass);
   --font-mono: var(--font-jetbrains);
 
   --radius-sm: calc(var(--radius) * 0.6);
@@ -90,7 +92,7 @@
     }
   }
 
-  /* The active tour stop's edge draws in from the top. */
+  /* The route draws in from the top as stops are reached. */
   --animate-rule-in: rule-in 240ms ease-out;
   @keyframes rule-in {
     from {
@@ -109,45 +111,38 @@
   html {
     @apply font-sans;
   }
+  /* Keeps focused elements clear of the tour's sticky Previous / Next bar. */
+  html:has([data-tour-bar]) {
+    scroll-padding-bottom: 6rem;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
 }
 
 /* Line numbers for Shiki output (CodePanel): CSS counters, so the copied text stays code-only. */
 .code-frame code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
   counter-reset: line;
 }
 .code-frame .line::before {
   counter-increment: line;
   content: counter(line);
   display: inline-block;
-  width: 3ch;
+  width: 5ch;
   margin-right: 1.25rem;
   text-align: right;
-  @apply text-faint select-none;
+  @apply text-muted-foreground select-none;
 }
 
-/* Home hero: a faint dot field along the left edge, faded by a mask. Decorative only. */
-.hero-backdrop {
-  position: absolute;
-  /* Starts at the header's bottom edge: matches <main>'s top padding (py-10, sm:py-16). */
-  inset: -2.5rem 0 auto 50%;
-  z-index: -1;
-  width: 100vw;
-  height: 40rem;
-  translate: -50% 0;
-  pointer-events: none;
-  background: radial-gradient(var(--border) 1px, transparent 1px) 0 0 / 22px 22px;
-  mask-image: radial-gradient(ellipse 45% 70% at 0% 30%, black 20%, transparent 100%);
-}
-@media (min-width: 40rem) {
-  .hero-backdrop {
-    top: -4rem;
-  }
-}
-
-/* Home showcase panel: a soft emerald glow behind the example windows. Decorative only. */
-.showcase {
-  background:
-    radial-gradient(ellipse 70% 80% at 85% 100%, color-mix(in oklab, var(--primary) 22%, transparent), transparent 70%),
-    radial-gradient(ellipse 50% 60% at 10% 0%, color-mix(in oklab, var(--primary) 8%, transparent), transparent 70%),
-    var(--card);
+/* Key lines the explanation points at. inline-block + min-width: the tint spans the panel and long lines alike. */
+.code-frame .line[data-key] {
+  display: inline-block;
+  min-width: 100%;
+  background: var(--key-line);
+  box-shadow: inset 3px 0 0 var(--primary);
 }

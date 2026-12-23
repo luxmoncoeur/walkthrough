@@ -12,7 +12,7 @@ beforeEach(() => push.mockClear());
 afterEach(cleanup);
 
 const field = () => screen.getByRole("textbox", { name: "GitHub repository URL" });
-const submit = () => screen.getByRole("button", { name: "Generate tour" });
+const submit = () => screen.getByRole("button", { name: "Start the tour" });
 
 describe("RepoForm", () => {
   const errors: [string, string][] = [
@@ -54,6 +54,14 @@ describe("RepoForm", () => {
     await user.type(field(), "https://github.com/vercel/next.js{Enter}");
     expect(push).toHaveBeenCalledWith("/tour/vercel/next.js");
     await expectNoAxeViolations(container);
+  });
+
+  it("carries the chosen explanation language into the tour", async () => {
+    const user = userEvent.setup();
+    render(<RepoForm />);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Explain in" }), "ja");
+    await user.type(field(), "vercel/next.js{Enter}");
+    expect(push).toHaveBeenCalledWith("/tour/vercel/next.js?lang=ja");
   });
 
   it("example buttons submit through the same validation", async () => {

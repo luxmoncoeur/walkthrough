@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectNoAxeViolations } from "@/test/axe";
@@ -34,6 +34,20 @@ describe("CodePanel", () => {
     expect(await screen.findByRole("region", { name: "Contents of src/index.ts" })).toBeTruthy();
     expect(screen.getByText("Large file: showing the first 200,000 characters.")).toBeTruthy();
     await expectNoAxeViolations(container);
+  });
+
+  it("marks key lines, moves the marks when they change, and links to the pinned file", async () => {
+    const html = "<pre><code>" + [1, 2, 3].map((n) => `<span class="line">${n}</span>`).join("\n") + "</code></pre>";
+    vi.stubGlobal("fetch", vi.fn(async () => ok({ html, truncated: false, empty: false })));
+    const marked = () => [...document.querySelectorAll("[data-key]")].map((l) => l.textContent);
+    const { rerender } = render(<CodePanel {...file} path="a b.ts" keyLines={[{ start: 2, end: 9 }]} />);
+    await screen.findByRole("region", { name: "Contents of a b.ts" });
+    await waitFor(() => expect(marked()).toEqual(["2", "3"]));
+    rerender(<CodePanel {...file} path="a b.ts" keyLines={[{ start: 1, end: 1 }]} />);
+    await waitFor(() => expect(marked()).toEqual(["1"]));
+    expect(screen.getByRole("link", { name: "Open on GitHub" }).getAttribute("href")).toBe(
+      "https://github.com/vercel/ms/blob/main/a%20b.ts",
+    );
   });
 
   it("shows the empty-file note", async () => {

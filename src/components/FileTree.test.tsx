@@ -8,7 +8,7 @@ import FileTree from "./FileTree";
 afterEach(cleanup);
 
 const files = ["README.md", "src/index.ts", "src/lib/util.ts"];
-const props = { files, totalFiles: 3, defaultBranch: "main", truncated: false };
+const props = { files, totalFiles: 3, truncated: false };
 
 describe("FileTree", () => {
   it("expands and collapses folders from the keyboard, updating aria-expanded", async () => {
@@ -45,12 +45,25 @@ describe("FileTree", () => {
     expect(onSelectFile).toHaveBeenCalledWith("src/index.ts");
   });
 
-  it("shows the truncated badge only when capped", async () => {
+  it("says when the list is capped", async () => {
     const { container, rerender } = render(<FileTree {...props} />);
-    expect(screen.queryByText(/showing/)).toBeNull();
+    expect(screen.getByText("3 files")).toBeTruthy();
     rerender(<FileTree {...props} totalFiles={500} truncated />);
-    expect(screen.getByText("showing 3 of 500")).toBeTruthy();
-    expect(screen.getByText("500 files")).toBeTruthy();
+    expect(screen.getByText("Showing 3 of 500 files")).toBeTruthy();
+    await expectNoAxeViolations(container);
+  });
+
+  it("filters by any part of the path, ignoring case, and announces the count", async () => {
+    const user = userEvent.setup();
+    const onSelectFile = vi.fn();
+    const { container } = render(<FileTree {...props} onSelectFile={onSelectFile} />);
+    const input = screen.getByRole("searchbox", { name: "Filter files" });
+    await user.type(input, "LIB/");
+    expect(screen.getByText("1 match").getAttribute("aria-live")).toBe("polite");
+    await user.click(screen.getByRole("button", { name: "src/lib/util.ts" }));
+    expect(onSelectFile).toHaveBeenCalledWith("src/lib/util.ts");
+    await user.type(input, "zzz");
+    expect(screen.getByText("No file matches that.")).toBeTruthy();
     await expectNoAxeViolations(container);
   });
 });

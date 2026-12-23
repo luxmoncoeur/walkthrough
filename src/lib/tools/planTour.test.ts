@@ -41,8 +41,8 @@ describe("keepKnownPaths", () => {
 
 describe("planInputSchema", () => {
   it("rejects an empty plan and more than MAX_STEPS steps", () => {
-    expect(planInputSchema.safeParse({ steps: [] }).success).toBe(false);
+    expect(planInputSchema.safeParse({ summary: "s", steps: [] }).success).toBe(false);
     const tooMany = Array.from({ length: MAX_STEPS + 1 }, (_, i) => step(`f${i}.ts`));
-    expect(planInputSchema.safeParse({ steps: tooMany }).success).toBe(false);
+    expect(planInputSchema.safeParse({ summary: "s", steps: tooMany }).success).toBe(false);
   });
 });
