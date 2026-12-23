@@ -1,5 +1,27 @@
 # Audit report
 
+## Field guide redesign (2026-12-23)
+
+Branch `feat/field-guide`, Lighthouse 13 CLI, mobile preset, headless Chrome, `next build && next start`. One run per page.
+
+| Page | Performance | Accessibility | Best practices | SEO | LCP | CLS |
+| --- | --- | --- | --- | --- | --- | --- |
+| `/` | 100 | 100 | 100 | 100 | 0.8 s | 0 |
+| `/about` | 100 | 100 | 100 | 100 | 0.8 s | 0 |
+| `/tour/sindresorhus/is` | 89 | 100 | 100 | 100 | 3.8 s | 0 |
+
+- **Tour performance is lower than before (95 → 89).** The largest element is now the AI-written project summary, so LCP waits for Groq. First paint is still 0.8 s. A saved tour skips that wait; it wasn't measured.
+- **CLS** was 0.114 to 0.176 in earlier runs: the longer status text wrapped the Stop button onto a second line. That row no longer wraps, and the summary's height is reserved while it streams.
+- **Contrast**: lowest text pair is a code comment on a marked key line, 4.58:1. Input borders are at least 3.05:1. The full list is in `globals.css`.
+- **Tests**: 258 in 18 files, all passing. Coverage: 70% of statements overall (was 49%), 83% in `src/components`, 92% in `src/lib/tools`. API routes and pages still have no automated tests; the new routes' 400, 413 and quota responses were checked by hand.
+- **Checked by hand in Chrome**: full tour, resume after reload, share link in a clean browser context, Arabic and Japanese, a large repo (`vercel/next.js`), `?sabotage=midstream` and `429`, moving with the keyboard, and no sideways scrolling at 320 px.
+- **Explanations against the code** (`vercel/ms`, 3 files): each note matched its topic, but some ranges started or ended a few lines off.
+- WAVE and a screen reader were not run on this version.
+
+Everything below is the original audit of the dark version from 2026-11-21, kept for the record.
+
+## Original audit
+
 Performance, accessibility and test audit of Walkthrough, run on 2026-11-21 on branch `feat/capstone-final`.
 
 ## Method

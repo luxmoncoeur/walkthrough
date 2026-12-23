@@ -22,8 +22,7 @@ export default function RouteError({
 
   return (
     <Card className="max-w-xl gap-0 border-l-4 border-destructive px-6 py-6 sm:mt-8 sm:px-8 sm:py-8">
-      <p className="text-label font-medium text-destructive uppercase">Error</p>
-      <h1 className="mt-4 font-heading font-semibold text-display-sm text-balance">{title}</h1>
+      <h1 className="font-heading text-display-sm font-bold">{title}</h1>
       <p className="mt-4 text-pretty text-muted-foreground">{description}</p>
       <div className="mt-8 flex flex-wrap items-center gap-3">
         <Button type="button" onClick={retry} size="lg">

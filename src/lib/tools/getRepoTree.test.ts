@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EMPTY_REPO, githubErrorMessage } from "../github";
-import { MAX_FILES, filterTree, getRepoTree, rank } from "./getRepoTree";
+import { MAX_FILES, fetchRepoTree, filterTree, getRepoTree, rank } from "./getRepoTree";
 
 const blob = (path: string) => ({ path, type: "blob" });
 
@@ -124,10 +124,17 @@ describe("githubErrorMessage", () => {
 describe("getRepoTree empty-tree detection", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  // Stubbed fetch: first call is the repo, second the tree. No real network.
-  function stubGitHub(tree: Response) {
-    const repo = Response.json({ default_branch: "main" });
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(repo).mockResolvedValueOnce(tree));
+  // Stubbed GitHub, by URL. No real network.
+  const sha = "a".repeat(40);
+  function stubGitHub(tree: Response, readme = new Response("no", { status: 404 })) {
+    const fetch = vi.fn(async (url: string) => {
+      if (url.includes("/commits/")) return new Response(sha);
+      if (url.includes("/git/trees/")) return tree;
+      if (url.includes("/readme")) return readme;
+      return Response.json({ default_branch: "main", description: null });
+    });
+    vi.stubGlobal("fetch", fetch);
+    return fetch;
   }
   const run = () =>
     getRepoTree.execute!({ owner: "a", repo: "b" }, { toolCallId: "t", messages: [], context: {} });
@@ -142,6 +149,20 @@ describe("getRepoTree empty-tree detection", () => {
   it.each(rows)("throws EMPTY_REPO for %s", async (_, tree) => {
     stubGitHub(tree());
     await expect(run()).rejects.toThrow(EMPTY_REPO);
+  });
+
+  it("pins the commit, and a missing README is not an error", async () => {
+    stubGitHub(Response.json({ tree: [blob("a.ts")], truncated: false }));
+    await expect(run()).resolves.toMatchObject({ sha, readme: "", description: "" });
+  });
+
+  it("uses a given commit instead of looking up the branch, and shortens the README", async () => {
+    const fetch = stubGitHub(Response.json({ tree: [blob("a.ts")], truncated: false }), new Response("x".repeat(9_000)));
+    const ref = "b".repeat(40);
+    const tree = await fetchRepoTree("a", "b", ref);
+    expect(tree.sha).toBe(ref);
+    expect(tree.readme).toHaveLength(1_500);
+    expect(fetch.mock.calls.some(([url]) => url.includes("/commits/"))).toBe(false);
   });
 
   it("returns the tree when at least one file survives filtering", async () => {

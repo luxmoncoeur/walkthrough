@@ -1,10 +1,12 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import LanguageSelect from "./LanguageSelect";
+import { detectLang, tourHref, type Lang } from "@/lib/languages";
 import { parseRepoUrl } from "@/lib/parseRepoUrl";
 
 const EXAMPLES = ["vercel/next.js", "facebook/react", "sindresorhus/is"];
@@ -12,12 +14,18 @@ const EXAMPLES = ["vercel/next.js", "facebook/react", "sindresorhus/is"];
 const focusRing =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
+const neverChanges = () => () => {};
+
 export default function RepoForm() {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   const [attempted, setAttempted] = useState(false);
+  // The browser's language is the default; the server doesn't know it, so it renders English first.
+  const detected = useSyncExternalStore(neverChanges, () => detectLang(navigator.language), () => "en" as const);
+  const [chosen, setChosen] = useState<Lang>();
+  const lang = chosen ?? detected;
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -29,9 +37,7 @@ export default function RepoForm() {
       return;
     }
     setError("");
-    router.push(
-      `/tour/${encodeURIComponent(result.owner)}/${encodeURIComponent(result.repo)}`,
-    );
+    router.push(tourHref(result.owner, result.repo, lang));
   }
 
   function handleChange(value: string) {
@@ -48,9 +54,9 @@ export default function RepoForm() {
   }
 
   return (
-    <div className="max-w-xl">
+    <div className="max-w-2xl">
       <form ref={formRef} noValidate onSubmit={handleSubmit}>
-        <label htmlFor="repo" className="sr-only">
+        <label htmlFor="repo" className="mb-1.5 block font-bold">
           GitHub repository URL
         </label>
         <div className="flex flex-col gap-3 sm:flex-row">
@@ -66,10 +72,10 @@ export default function RepoForm() {
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? "repo-error" : undefined}
             onChange={(e) => handleChange(e.target.value)}
-            className="h-11 bg-card px-3.5 sm:flex-1 md:text-[0.9375rem]"
+            className="h-12 bg-card px-3.5 sm:flex-1 md:text-base"
           />
-          <Button type="submit" size="lg">
-            Generate tour
+          <Button type="submit" size="lg" className="h-12 text-base">
+            Start the tour
             <ArrowRight data-icon="inline-end" aria-hidden="true" />
           </Button>
         </div>
@@ -82,15 +88,16 @@ export default function RepoForm() {
           {error}
         </p>
       </form>
-      <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
-        <h2 className="text-muted-foreground">Try</h2>
-        <ul className="flex flex-wrap gap-2">
+      <LanguageSelect value={lang} onChange={setChosen} className="mt-4" />
+      <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+        <h2 className="text-muted-foreground">Or try</h2>
+        <ul className="flex flex-wrap gap-x-4">
           {EXAMPLES.map((repo) => (
             <li key={repo}>
               <button
                 type="button"
                 onClick={() => tryExample(repo)}
-                className={`rounded-md border bg-card/60 px-2.5 py-1 transition-colors hover:border-input hover:text-foreground text-muted-foreground ${focusRing}`}
+                className={`min-h-11 rounded-sm text-link underline underline-offset-4 ${focusRing}`}
               >
                 {repo}
               </button>

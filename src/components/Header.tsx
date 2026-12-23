@@ -1,37 +1,32 @@
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 
+/** The mark: a trail with a stop behind, a dashed stretch, and the stop you are at. */
+function RouteMark() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 28 28" className="size-7 text-primary" fill="none" stroke="currentColor" strokeWidth="2.5">
+      <circle cx="6" cy="22" r="3.25" />
+      <path d="M9.5 21.5c7-1 1.5-9 8.5-11.5" strokeDasharray="3.5 2.5" />
+      <circle cx="21.5" cy="7" r="4.5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 export default function Header() {
   return (
-    // relative z-10 + solid bg: decorative backdrops on the page (home grid) never paint over the header.
-    <header className="relative z-10 border-b bg-background">
-      <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+    <header className="border-b">
+      <div className="mx-auto flex w-full max-w-[88rem] items-center justify-between gap-4 px-4 py-2.5 sm:px-6">
         <Link
           href="/"
-          className="flex items-center gap-2.5 rounded-sm font-heading text-lg font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+          className="flex min-h-11 items-center gap-2 rounded-sm font-heading text-xl font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
         >
-          {/* The mark: a stop number, like the tour's wall labels. */}
-          <span
-            aria-hidden="true"
-            className="grid size-7 place-items-center rounded-md bg-primary text-[0.625rem] text-primary-foreground"
-          >
-            01
-          </span>
+          <RouteMark />
           Walkthrough
         </Link>
         <nav aria-label="Main">
-          <ul className="flex gap-1">
-            <li>
-              <Link href="/" className={buttonVariants({ variant: "ghost", className: "text-muted-foreground" })}>
-                Home
-              </Link>
-            </li>
-            <li>
-              <Link href="/about" className={buttonVariants({ variant: "ghost", className: "text-muted-foreground" })}>
-                About
-              </Link>
-            </li>
-          </ul>
+          <Link href="/about" className={buttonVariants({ variant: "ghost", size: "lg", className: "px-3" })}>
+            How it works
+          </Link>
         </nav>
       </div>
     </header>

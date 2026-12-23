@@ -17,7 +17,7 @@ Walkthrough runs on Vercel. Production: <https://walkthrough-proj.vercel.app>
 
 3. Env var changes only apply to new deployments. After changing one, redeploy (**Deployments → ⋯ → Redeploy**).
 
-`/api/tour` sets `maxDuration = 30` seconds and stops the model itself after 25 seconds, so it fits Vercel's default function limit.
+`/api/tour` and `/api/explain` set `maxDuration = 30` seconds and stop the model themselves after 25 seconds, so they fit Vercel's default function limit.
 
 ## Preview per PR
 
@@ -31,24 +31,30 @@ Walkthrough runs on Vercel. Production: <https://walkthrough-proj.vercel.app>
 | Route            | Limit per IP               | Over the limit                                                                                      |
 | ---------------- | -------------------------- | --------------------------------------------------------------------------------------------------- |
 | `POST /api/tour` | 10 requests per 10 minutes | 429 with `Retry-After` (seconds) and "Too many requests from your network. Try again in N minutes." |
+| `POST /api/explain` | 40 requests per 10 minutes | Same |
+| `GET /api/tree` | 30 requests per 10 minutes | Same |
 | `GET /api/file`  | 60 requests per 10 minutes | Same                                                                                                |
 
-The IP is the first `x-forwarded-for` entry, which Vercel sets. `/api/tour` also rejects bodies over 10 KB with 413.
+The IP is the first `x-forwarded-for` entry, which Vercel sets. `/api/tour` and `/api/explain` also reject bodies over 10 KB with 413.
 
 **Limit:** the counters live in memory (`src/lib/rateLimit.ts`). Each serverless instance counts on its own, and the counts reset when an instance cold-starts or a new deployment goes live. Under real traffic someone can get more than 10 tours in 10 minutes. Move the counters to a shared store (Vercel KV / Upstash Redis) if traffic grows.
 
-Upstream limits still apply: Groq's free tier ("The AI is busy (free-tier limit)") and GitHub's API (60 per hour without a token, 5,000 with one).
+**Groq is the real ceiling.** The current account allows 8,000 tokens a minute per model, shared by all visitors. One long file uses about 4,000, so about two explanations a minute. Raise the Groq limit or switch provider before sharing the app widely.
+
+Upstream limits still apply: Groq's quota ("The AI is busy (free-tier limit)") and GitHub's API (60 per hour without a token, 5,000 with one).
 
 ## Smoke-test checklist
 
 Run this on every Production deploy, and on a Preview before merging.
 
-- [ ] `/` loads, the headline animates in, and an example repo button opens its tour.
-- [ ] `/tour/sindresorhus/is`: the file tree loads, 5–8 steps appear, step 1 opens in the code panel with highlighted code. Clicking another step or a tree file changes the code panel.
+- [ ] `/` loads, and an example repo button opens its tour.
+- [ ] `/tour/sindresorhus/is`: 5–8 stops appear, stop 1 opens with highlighted code and an explanation. Clicking a line range scrolls to it. Reloading brings the tour back at once.
+- [ ] **Copy link to this tour**, opened in a private window, shows the same stops.
+- [ ] `/tour/sindresorhus/is?lang=ar`: the explanation is in Arabic, right to left.
 - [ ] `/health`: status `ok`, "Token configured: yes", and the remaining count is out of 5,000 (not 60).
 - [ ] `/this-does-not-exist`: custom 404 page with **Back to home**.
 - [ ] `/tour/vercel/does-not-exist-xyz`: "Repository not found or private."
-- [ ] Preview only: `/tour/sindresorhus/is?sabotage=midstream` shows the tree, then the dropped-connection error; **Retry** produces a normal tour.
+- [ ] Preview only: `/tour/sindresorhus/is?sabotage=midstream` shows the dropped-connection error; **Retry** produces a normal tour.
 - [ ] Preview only: `?sabotage=429` shows "The AI is busy (free-tier limit)…".
 - [ ] Production: `/tour/sindresorhus/is?sabotage=429` runs a normal tour (sabotage is ignored).
 
