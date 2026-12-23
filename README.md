@@ -6,9 +6,6 @@ Paste a GitHub repo and Walkthrough picks the 5–8 files to read first, puts th
 
 **Live:** <https://walkthrough-proj.vercel.app>
 
-| Home | Tour |
-| --- | --- |
-| ![Home page](docs/screenshots/home.jpeg) | ![Tour page](docs/screenshots/tour.jpeg) |
 
 ## Why
 
